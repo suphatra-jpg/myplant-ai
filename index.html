@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teachable Machine - Webcam & Upload</title>
+  
+  <style>
+    body { font-family: 'Sarabun', sans-serif; text-align: center; background: #f0f2f5; color: #333; }
+    h2 { color: #2c3e50; margin-top: 30px; }
+    
+    .container {
+      background: white;
+      max-width: 600px;
+      margin: 20px auto;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+    }
+    #video-container, #upload-container { margin: 20px 0; }
+    canvas, video, img { 
+      max-width: 100%; 
+      border-radius: 8px; 
+      margin-top: 10px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    button { 
+      margin: 5px; 
+      padding: 10px 20px; 
+      font-size: 16px; 
+      cursor: pointer; 
+      border: none;
+      border-radius: 50px;
+      background-color: #007bff;
+      color: white;
+      transition: background 0.3s;
+    }
+    button:hover { background-color: #0056b3; }
+    button:disabled { background-color: #ccc; cursor: not-allowed; }
+    #status-msg { font-weight: bold; color: #e67e22; margin-bottom: 15px; }
+    #label-container { margin-top: 20px; font-size: 18px; text-align: left; display: inline-block; }
+    .result-row { margin: 5px 0; padding: 5px; border-bottom: 1px solid #eee; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <h2>🌿 ทดสอบโมเดล AI (แก้ไขลิงก์สมบูรณ์)</h2>
+    
+    <div id="status-msg">⏳ กำลังโหลดไลบรารีและโมเดล...</div>
+    <hr>
+
+    <div id="video-container">
+      <h3>วิธีที่ 1: ใช้กล้อง Webcam</h3>
+      <button id="startBtn" onclick="startWebcam()" disabled>🎥 เปิดกล้องเริ่มทำนาย</button>
+      <br>
+      <div style="position: relative; display: inline-block;">
+        <video id="webcam" autoplay playsinline width="320" height="240" style="display:none;"></video>
+        <canvas id="canvas" width="320" height="240" style="display:none;"></canvas>
+      </div>
+    </div>
+
+    <hr>
+
+    <div id="upload-container">
+      <h3>วิธีที่ 2: อัปโหลดรูปภาพ</h3>
+      <input type="file" id="imageUpload" accept="image/*" />
+      <button id="processBtn" onclick="processUploadedImage()" disabled>🧠 ประมวลผลภาพ</button>
+      <br />
+      <img id="uploadedImage" style="display:none; max-height: 300px;" />
+    </div>
+
+    <div id="label-container"></div>
+  </div>
+
+  <script src="https://unpkg.com/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+  <script src="https://unpkg.com/@teachablemachine/image@0.8.3/dist/teachablemachine-image.min.js"></script>
+  
+  <script>
+    const modelURL = "https://teachablemachine.withgoogle.com/models/9nmUWzeMM/";
+
+    let model, webcam, uploadedFile = null;
+    let isWebcamRunning = false;
+    
+    const startBtn = document.getElementById("startBtn");
+    const processBtn = document.getElementById("processBtn");
+    const statusMsg = document.getElementById("status-msg");
+
+    async function init() {
+      // ตรวจสอบว่าไลบรารีโหลดมาครบจริงไหม
+      if (typeof tmImage === 'undefined') {
+        statusMsg.innerText = "❌ ไม่สามารถโหลดไลบรารี AI ได้ (กรุณารีเฟรช)";
+        statusMsg.style.color = "red";
+        console.error("Library tmImage not found. Check script tags.");
+        return;
+      }
+
+      try {
+        statusMsg.innerText = "⏳ กำลังโหลดโมเดล...";
+        // โหลดโมเดล
+        model = await tmImage.load(modelURL + "model.json", modelURL + "metadata.json");
+        
+        console.log("✅ โมเดลโหลดสำเร็จ");
+        statusMsg.innerText = "✅ โมเดลพร้อมใช้งานแล้ว!";
+        statusMsg.style.color = "green";
+        
+        startBtn.disabled = false;
+        processBtn.disabled = false;
+
+      } catch (error) {
+        console.error("❌ Error loading model:", error);
+        statusMsg.innerText = "❌ โหลดโมเดลไม่สำเร็จ (ดู Console)";
+        statusMsg.style.color = "red";
+        alert("Error: " + error.message);
+      }
+    }
+
+    window.onload = init;
+
+    async function startWebcam() {
+      if (isWebcamRunning) return;
+
+      const videoElement = document.getElementById("webcam");
+      const canvasElement = document.getElementById("canvas");
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        videoElement.srcObject = stream;
+        videoElement.style.display = "block"; 
+        canvasElement.style.display = "none";
+        
+        isWebcamRunning = true;
+        startBtn.innerText = "🎥 กล้องกำลังทำงาน...";
+        loop();
+
+      } catch (err) {
+        alert("ไม่สามารถเปิดกล้องได้: " + err.message);
+      }
+    }
+
+    async function loop() {
+      if (!isWebcamRunning) return;
+      const videoElement = document.getElementById("webcam");
+      const canvas = document.getElementById("canvas");
+      
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+
+      const prediction = await model.predict(canvas);
+      showResult(prediction);
+
+      window.requestAnimationFrame(loop);
+    }
+
+    document.getElementById("imageUpload").addEventListener("change", function(event) {
+      uploadedFile = event.target.files[0];
+      if (uploadedFile) {
+        const img = document.getElementById("uploadedImage");
+        img.src = URL.createObjectURL(uploadedFile);
+        img.onload = () => {
+          img.style.display = "block";
+        };
+        document.getElementById("label-container").innerHTML = "";
+      }
+    });
+
+    async function processUploadedImage() {
+      if (!uploadedFile) {
+        alert("กรุณาเลือกไฟล์ภาพก่อนครับ");
+        return;
+      }
+      const img = document.getElementById("uploadedImage");
+      const prediction = await model.predict(img);
+      showResult(prediction);
+    }
+
+    function showResult(prediction) {
+      const labelContainer = document.getElementById("label-container");
+      labelContainer.innerHTML = "";
+      prediction.sort((a, b) => b.probability - a.probability);
+
+      prediction.forEach(p => {
+        const div = document.createElement("div");
+        div.className = "result-row";
+        const percent = (p.probability * 100).toFixed(1);
+        let color = percent > 80 ? "green" : "black";
+        let weight = percent > 80 ? "bold" : "normal";
+
+        div.innerHTML = `
+          <span style="color:${color}; font-weight:${weight};">
+            ${p.className}: ${percent}%
+          </span>
+          <div style="background:#ddd; height:6px; width:100%; border-radius:3px; margin-top:4px;">
+            <div style="background:${percent > 80 ? '#28a745' : '#17a2b8'}; height:100%; width:${percent}%; border-radius:3px;"></div>
+          </div>
+        `;
+        labelContainer.appendChild(div);
+      });
+    }
+  </script>
+</body>
+</html>
